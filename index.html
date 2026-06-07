@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LAN Stream</title>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f4f7fb;
+      --panel: #ffffff;
+      --panel-2: #edf2f7;
+      --text: #18202b;
+      --muted: #5b6675;
+      --line: #d8e0ea;
+      --accent: #0f9f8f;
+      --accent-2: #e34b68;
+      --ok: #138f55;
+      --warn: #bd6b00;
+      --bad: #c7324c;
+      --shadow: 0 18px 50px rgba(31, 42, 68, .12);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0e1117;
+        --panel: #161b22;
+        --panel-2: #202633;
+        --text: #e9eef6;
+        --muted: #97a2b3;
+        --line: #303846;
+        --accent: #34d1bf;
+        --accent-2: #ff6b8a;
+        --ok: #3ddc87;
+        --warn: #ffb454;
+        --bad: #ff6b8a;
+        --shadow: 0 18px 50px rgba(0, 0, 0, .35);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    button, input { font: inherit; }
+    .shell {
+      width: min(1220px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 28px 0;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(28px, 4vw, 48px);
+      line-height: 1;
+    }
+    .subtitle {
+      margin: 8px 0 0;
+      color: var(--muted);
+      max-width: 760px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 34px;
+      padding: 7px 11px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--warn);
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn) 20%, transparent);
+    }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 20%, transparent); }
+    .dot.bad { background: var(--bad); box-shadow: 0 0 0 4px color-mix(in srgb, var(--bad) 20%, transparent); }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 360px;
+      gap: 18px;
+      align-items: start;
+    }
+    .stage {
+      border: 1px solid var(--line);
+      background: #05070b;
+      border-radius: 8px;
+      min-height: 420px;
+      overflow: hidden;
+      box-shadow: var(--shadow);
+      position: relative;
+    }
+    video {
+      display: block;
+      width: 100%;
+      height: 100%;
+      min-height: 420px;
+      max-height: calc(100vh - 230px);
+      background: #05070b;
+      object-fit: contain;
+    }
+    .empty {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      text-align: center;
+      color: #aab4c4;
+      pointer-events: none;
+    }
+    .empty strong { display: block; color: #f0f4fa; font-size: 22px; margin-bottom: 6px; }
+    .panel {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .panel + .panel { margin-top: 14px; }
+    .section {
+      padding: 16px;
+      border-bottom: 1px solid var(--line);
+    }
+    .section:last-child { border-bottom: 0; }
+    h2 { margin: 0 0 12px; font-size: 16px; }
+    .role-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .role {
+      display: flex;
+      min-height: 76px;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+      padding: 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel-2);
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color .16s ease, transform .16s ease, background .16s ease;
+    }
+    .role:hover { transform: translateY(-1px); border-color: var(--accent); }
+    .role[aria-pressed="true"] {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 15%, var(--panel));
+    }
+    .role span { color: var(--muted); font-size: 13px; }
+    .field { display: grid; gap: 7px; margin-top: 12px; }
+    label { color: var(--muted); font-size: 13px; }
+    input {
+      width: 100%;
+      min-height: 42px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel-2);
+      color: var(--text);
+      outline: none;
+    }
+    input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+    }
+    .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    .actions.single { grid-template-columns: 1fr; }
+    .btn {
+      min-height: 42px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #031311;
+      cursor: pointer;
+      font-weight: 700;
+    }
+    .btn.secondary { background: var(--panel-2); color: var(--text); border-color: var(--line); font-weight: 600; }
+    .btn.danger { background: var(--accent-2); color: #fff; }
+    .btn:disabled { cursor: not-allowed; opacity: .55; }
+    .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .stat { min-height: 76px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+    .stat small { display: block; color: var(--muted); margin-bottom: 5px; }
+    .stat strong { font-size: 23px; }
+    .mono { font-family: "Cascadia Mono", Consolas, monospace; overflow-wrap: anywhere; }
+    .logs {
+      height: 230px;
+      overflow: auto;
+      padding: 12px;
+      background: #05070b;
+      color: #d7e1ef;
+      font: 12px/1.45 "Cascadia Mono", Consolas, monospace;
+    }
+    .log-line { margin: 0 0 5px; overflow-wrap: anywhere; }
+    .hint { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+    .hidden { display: none !important; }
+    @media (max-width: 920px) {
+      header { align-items: flex-start; flex-direction: column; }
+      .layout { grid-template-columns: 1fr; }
+      video, .stage { min-height: 300px; }
+    }
+    @media (max-width: 520px) {
+      .shell { width: min(100% - 20px, 1220px); padding: 16px 0; }
+      .role-grid, .actions, .stats { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div>
+        <h1>LAN Stream</h1>
+        <p class="subtitle">Streaming de pantalla entre dos PCs por red local con WebRTC y PeerJS. Ideal para mandar la PC gaming a la PC de OBS sin capturadora.</p>
+      </div>
+      <div class="badge" aria-live="polite"><span id="statusDot" class="dot"></span><span id="statusText">Esperando</span></div>
+    </header>
+
+    <div class="layout">
+      <section class="stage" aria-label="Vista del stream">
+        <video id="video" autoplay playsinline muted></video>
+        <div id="emptyState" class="empty">
+          <div>
+            <strong>Sin video todavía</strong>
+            <span>Elegí Emisor en la PC gaming o Receptor en la PC de streaming.</span>
+          </div>
+        </div>
+      </section>
+
+      <aside>
+        <div class="panel">
+          <section class="section">
+            <h2>Rol</h2>
+            <div class="role-grid">
+              <button id="senderRole" class="role" type="button" aria-pressed="false">
+                <strong>Emisor</strong>
+                <span>PC gaming</span>
+              </button>
+              <button id="receiverRole" class="role" type="button" aria-pressed="false">
+                <strong>Receptor</strong>
+                <span>PC OBS</span>
+              </button>
+            </div>
+            <p id="secureHint" class="hint hidden">Para capturar pantalla, abrí esta página con HTTPS o en localhost.</p>
+          </section>
+
+          <section id="senderBox" class="section hidden">
+            <h2>Emisor</h2>
+            <div class="field">
+              <label for="localId">ID de sala</label>
+              <input id="localId" class="mono" readonly>
+            </div>
+            <div class="actions">
+              <button id="startShare" class="btn" type="button">Capturar</button>
+              <button id="copyLink" class="btn secondary" type="button">Copiar link</button>
+            </div>
+            <p class="hint">Compartí el ID o el link con la PC de streaming. El handshake usa internet; el video va directo por LAN.</p>
+          </section>
+
+          <section id="receiverBox" class="section hidden">
+            <h2>Receptor</h2>
+            <div class="field">
+              <label for="remoteId">ID del emisor</label>
+              <input id="remoteId" class="mono" placeholder="lan-xxxx-xxxx">
+            </div>
+            <div class="actions single">
+              <button id="connectBtn" class="btn" type="button">Conectar</button>
+            </div>
+            <p class="hint">En OBS usá Captura de ventana del navegador apuntando a esta pestaña.</p>
+          </section>
+
+          <section class="section">
+            <div class="actions single">
+              <button id="stopBtn" class="btn danger" type="button" disabled>Detener</button>
+            </div>
+          </section>
+        </div>
+
+        <div class="panel">
+          <section class="section">
+            <h2>Métricas</h2>
+            <div class="stats">
+              <div class="stat"><small>Resolución</small><strong id="resolution">-</strong></div>
+              <div class="stat"><small>FPS</small><strong id="fps">0</strong></div>
+              <div class="stat"><small>Latencia</small><strong id="latency">- ms</strong></div>
+              <div class="stat"><small>Conexión</small><strong id="connection">-</strong></div>
+            </div>
+          </section>
+        </div>
+
+        <div class="panel">
+          <section class="section"><h2>Logs</h2></section>
+          <div id="logs" class="logs" aria-live="polite"></div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <script>
+    const PEER_CONFIG = {
+      debug: 1,
+      config: {
+        iceServers: [
+          { urls: "stun:stun.l.google.com:19302" },
+          { urls: "stun:global.stun.twilio.com:3478" }
+        ]
+      }
+    };
+
+    const els = {
+      video: document.getElementById("video"),
+      emptyState: document.getElementById("emptyState"),
+      statusDot: document.getElementById("statusDot"),
+      statusText: document.getElementById("statusText"),
+      senderRole: document.getElementById("senderRole"),
+      receiverRole: document.getElementById("receiverRole"),
+      senderBox: document.getElementById("senderBox"),
+      receiverBox: document.getElementById("receiverBox"),
+      secureHint: document.getElementById("secureHint"),
+      localId: document.getElementById("localId"),
+      remoteId: document.getElementById("remoteId"),
+      startShare: document.getElementById("startShare"),
+      copyLink: document.getElementById("copyLink"),
+      connectBtn: document.getElementById("connectBtn"),
+      stopBtn: document.getElementById("stopBtn"),
+      resolution: document.getElementById("resolution"),
+      fps: document.getElementById("fps"),
+      latency: document.getElementById("latency"),
+      connection: document.getElementById("connection"),
+      logs: document.getElementById("logs")
+    };
+
+    let role = "", peer = null, mediaConn = null, dataConn = null;
+    let localStream = null, remoteStream = null;
+    let fpsTimer = null, pingTimer = null;
+    let frameCount = 0, lastFrameTime = performance.now();
+
+    init();
+
+    function init() {
+      if (!window.Peer) { setStatus("Error CDN", "bad"); log("No se pudo cargar PeerJS."); return; }
+
+      const hashId = new URLSearchParams(location.hash.replace(/^#/, "")).get("id");
+      if (hashId) { els.remoteId.value = hashId; selectRole("receiver"); }
+
+      if (!window.isSecureContext) { els.secureHint.classList.remove("hidden"); log("Aviso: getDisplayMedia necesita HTTPS o localhost."); }
+
+      els.senderRole.addEventListener("click", () => selectRole("sender"));
+      els.receiverRole.addEventListener("click", () => selectRole("receiver"));
+      els.startShare.addEventListener("click", startSender);
+      els.connectBtn.addEventListener("click", connectReceiver);
+      els.stopBtn.addEventListener("click", stopAll);
+      els.copyLink.addEventListener("click", copyInvite);
+      els.video.addEventListener("loadedmetadata", updateResolution);
+      els.video.addEventListener("resize", updateResolution);
+      els.video.addEventListener("play", startFpsMeter);
+    }
+
+    function selectRole(nextRole) {
+      stopAll({ keepRole: true });
+      role = nextRole;
+      els.senderRole.setAttribute("aria-pressed", String(role === "sender"));
+      els.receiverRole.setAttribute("aria-pressed", String(role === "receiver"));
+      els.senderBox.classList.toggle("hidden", role !== "sender");
+      els.receiverBox.classList.toggle("hidden", role !== "receiver");
+      setStatus(role === "sender" ? "Modo emisor" : "Modo receptor", "warn");
+      log(role === "sender" ? "Rol: Emisor." : "Rol: Receptor.");
+      if (role === "sender") els.localId.value = makeRoomId();
+    }
+
+    async function startSender() {
+      if (!window.isSecureContext) { log("Abrí la página con HTTPS o localhost."); setStatus("HTTPS requerido", "bad"); return; }
+      try {
+        setStatus("Capturando", "warn");
+        localStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60, max: 60 } },
+          audio: false
+        });
+        attachStream(localStream, true);
+        localStream.getVideoTracks()[0]?.addEventListener("ended", () => stopAll());
+        await createPeer(els.localId.value);
+        setStatus("Compartiendo", "ok");
+        els.stopBtn.disabled = false;
+        log("Pantalla capturada. ID: " + els.localId.value);
+      } catch (e) {
+        setStatus("Captura cancelada", "bad");
+        log("Error: " + e.message);
+      }
+    }
+
+    async function connectReceiver() {
+      const remoteId = els.remoteId.value.trim();
+      if (!remoteId) { log("Pegá el ID del emisor."); return; }
+      try {
+        await createPeer();
+        setStatus("Conectando", "warn");
+        els.stopBtn.disabled = false;
+        dataConn = peer.connect(remoteId, { reliable: true });
+        wireDataConnection(dataConn);
+        const emptyStream = new MediaStream();
+        mediaConn = peer.call(remoteId, emptyStream, { metadata: { role: "receiver" } });
+        mediaConn.on("stream", stream => {
+          remoteStream = stream;
+          attachStream(stream, false);
+          setStatus("Recibiendo", "ok");
+          log("Stream recibido.");
+        });
+        mediaConn.on("close", () => { setStatus("Desconectado", "bad"); log("Llamada cerrada."); });
+        mediaConn.on("error", e => log("Error llamada: " + e.message));
+      } catch (e) {
+        setStatus("Error", "bad");
+        log("No se pudo conectar: " + e.message);
+      }
+    }
+
+    function createPeer(id) {
+      return new Promise((resolve, reject) => {
+        if (peer && !peer.destroyed) { resolve(peer); return; }
+        peer = id ? new Peer(id, PEER_CONFIG) : new Peer(PEER_CONFIG);
+        peer.on("open", peerId => { log("PeerJS listo: " + peerId); resolve(peer); });
+        peer.on("connection", conn => { dataConn = conn; wireDataConnection(conn); });
+        peer.on("call", call => {
+          mediaConn = call;
+          log("Receptor entrante: " + call.peer);
+          if (localStream) { call.answer(localStream); setStatus("Transmitiendo", "ok"); log("Stream enviado."); }
+          else { log("Llamada recibida pero sin captura activa."); }
+        });
+        peer.on("disconnected", () => { setStatus("Reconectando", "warn"); log("Reconectando..."); peer.reconnect(); });
+        peer.on("close", () => log("PeerJS cerrado."));
+        peer.on("error", e => { setStatus("Error PeerJS", "bad"); log("PeerJS: " + e.message); reject(e); });
+      });
+    }
+
+    function wireDataConnection(conn) {
+      conn.on("open", () => { log("Canal datos con " + conn.peer); startPings(); });
+      conn.on("data", data => {
+        if (!data || typeof data !== "object") return;
+        if (data.type === "ping") conn.send({ type: "pong", t: data.t });
+        if (data.type === "pong") els.latency.textContent = Math.round(performance.now() - data.t) + " ms";
+        if (data.type === "stats") els.connection.textContent = data.state || "-";
+      });
+      conn.on("close", () => { log("Canal datos cerrado."); clearInterval(pingTimer); });
+      conn.on("error", e => log("Canal datos: " + e.message));
+    }
+
+    function startPings() {
+      clearInterval(pingTimer);
+      pingTimer = setInterval(() => {
+        if (dataConn?.open) {
+          dataConn.send({ type: "ping", t: performance.now() });
+          const state = getIceState();
+          if (state) dataConn.send({ type: "stats", state });
+        }
+      }, 1000);
+    }
+
+    function attachStream(stream, muted) {
+      els.video.srcObject = stream;
+      els.video.muted = muted;
+      els.emptyState.classList.add("hidden");
+      els.video.play().catch(e => log("Autoplay bloqueado: " + e.message));
+      updateResolution();
+    }
+
+    function startFpsMeter() {
+      clearInterval(fpsTimer);
+      frameCount = 0;
+      lastFrameTime = performance.now();
+      if ("requestVideoFrameCallback" in HTMLVideoElement.prototype) {
+        const countFrame = () => { frameCount += 1; els.video.requestVideoFrameCallback(countFrame); };
+        els.video.requestVideoFrameCallback(countFrame);
+      }
+      fpsTimer = setInterval(() => {
+        const now = performance.now();
+        let fps = 0;
+        if (frameCount > 0) { fps = Math.round(frameCount * 1000 / (now - lastFrameTime)); frameCount = 0; lastFrameTime = now; }
+        else if (els.video.getVideoPlaybackQuality) {
+          const q = els.video.getVideoPlaybackQuality();
+          fps = Math.round((q.totalVideoFrames || 0) / Math.max(1, els.video.currentTime));
+        }
+        els.fps.textContent = String(Math.min(fps, 999));
+        updateResolution();
+        const state = getIceState();
+        if (state) els.connection.textContent = state;
+      }, 1000);
+    }
+
+    function updateResolution() {
+      const w = els.video.videoWidth || getTrackSettings("width");
+      const h = els.video.videoHeight || getTrackSettings("height");
+      els.resolution.textContent = w && h ? w + "x" + h : "-";
+    }
+
+    function getTrackSettings(key) {
+      const stream = localStream || remoteStream;
+      return stream?.getVideoTracks?.()[0]?.getSettings?.()[key] || 0;
+    }
+
+    function getIceState() {
+      const pc = mediaConn?.peerConnection;
+      return pc?.iceConnectionState || pc?.connectionState || "";
+    }
+
+    async function copyInvite() {
+      const id = els.localId.value.trim();
+      if (!id) return;
+      const url = new URL(location.href);
+      url.hash = "id=" + encodeURIComponent(id);
+      try { await navigator.clipboard.writeText(url.toString()); log("Link copiado."); }
+      catch { log("Link: " + url.toString()); }
+    }
+
+    function stopAll(options = {}) {
+      clearInterval(fpsTimer); clearInterval(pingTimer);
+      fpsTimer = null; pingTimer = null;
+      if (mediaConn) mediaConn.close();
+      if (dataConn) dataConn.close();
+      if (peer && !peer.destroyed) peer.destroy();
+      if (localStream) localStream.getTracks().forEach(t => t.stop());
+      if (remoteStream) remoteStream.getTracks().forEach(t => t.stop());
+      peer = null; mediaConn = null; dataConn = null; localStream = null; remoteStream = null;
+      els.video.srcObject = null;
+      els.emptyState.classList.remove("hidden");
+      els.stopBtn.disabled = true;
+      els.resolution.textContent = "-"; els.fps.textContent = "0";
+      els.latency.textContent = "- ms"; els.connection.textContent = "-";
+      if (!options.keepRole) {
+        role = "";
+        els.senderRole.setAttribute("aria-pressed", "false");
+        els.receiverRole.setAttribute("aria-pressed", "false");
+        els.senderBox.classList.add("hidden");
+        els.receiverBox.classList.add("hidden");
+      }
+      setStatus(options.keepRole && role ? (role === "sender" ? "Modo emisor" : "Modo receptor") : "Esperando", options.keepRole ? "warn" : "warn");
+    }
+
+    function setStatus(text, type) { els.statusText.textContent = text; els.statusDot.className = "dot " + (type || ""); }
+
+    function log(msg) {
+      const line = document.createElement("p");
+      line.className = "log-line";
+      line.textContent = "[" + new Date().toLocaleTimeString() + "] " + msg;
+      els.logs.appendChild(line);
+      els.logs.scrollTop = els.logs.scrollHeight;
+    }
+
+    function makeRoomId() {
+      const bytes = new Uint8Array(4);
+      crypto.getRandomValues(bytes);
+      return "lan-" + [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");
+    }
+  </script>
+</body>
+</html>
